@@ -35,10 +35,11 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 var migrationsAssembly = typeof(Program).GetTypeInfo().Assembly.GetName().Name;
 
 var databaseProvider = builder.Configuration["DatabaseProvider"];
+var usePostgreSql = string.Equals(databaseProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase);
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
-    if (string.Equals(databaseProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+    if (usePostgreSql)
     {
         options.UseNpgsql(connectionString);
     }
@@ -236,7 +237,7 @@ builder.Services.AddSingleton<IAuthorizationHandler, ViewRoleAuthorizationHandle
 builder.Services.AddSingleton<IAuthorizationHandler, AssignRolesAuthorizationHandler>();
 
 // DB Creation and Seeding
-if (builder.Environment.IsEnvironment("Test"))
+if (builder.Environment.IsEnvironment("Test") || usePostgreSql)
 {
     builder.Services.AddTransient<IDatabaseSeeder, TestDatabaseSeeder>();
 }
