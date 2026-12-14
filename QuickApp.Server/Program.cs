@@ -6,7 +6,9 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Shared.Contracts.DTOs;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.OpenApi.Models;
 using OpenIddict.Validation.AspNetCore;
@@ -183,6 +185,33 @@ builder.Services.AddControllers()
         {
             options.JsonSerializerOptions.Converters.Add(converter);
         }
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        var defaultFactory = options.InvalidModelStateResponseFactory;
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            if (context.ActionDescriptor.RouteValues.TryGetValue("controller", out var controller) &&
+                string.Equals(controller, "Orders", StringComparison.OrdinalIgnoreCase))
+            {
+                var errors = context.ModelState
+                    .Where(kvp => kvp.Value?.Errors.Count > 0)
+                    .ToDictionary(
+                        kvp => kvp.Key,
+                        kvp => kvp.Value!.Errors
+                            .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Invalid value." : e.ErrorMessage)
+                            .ToArray());
+
+                return new BadRequestObjectResult(new ApiErrorResponse(
+                    Code: "VALIDATION_ERROR",
+                    Message: "One or more validation errors occurred.",
+                    StatusCode: StatusCodes.Status400BadRequest,
+                    Errors: errors,
+                    TraceId: context.HttpContext.TraceIdentifier));
+            }
+
+            return defaultFactory(context);
+        };
     });
 
 builder.Services.AddHealthChecks();
