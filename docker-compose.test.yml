@@ -1,0 +1,81 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quickapp-test-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: quickappdb
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./tests/Integration/seed-data/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d quickappdb && pg_isready -U postgres -d orderdb"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  order-service:
+    build:
+      context: ${MICROSERVICES_REPO_PATH:-../quickapp-microservices}/src
+      dockerfile: Services/Order/Order.API/Dockerfile
+    container_name: quickapp-test-order-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5003:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Test
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=orderdb;Username=postgres;Password=postgres
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+      start_period: 5s
+
+  monolith:
+    build:
+      context: .
+      dockerfile: QuickApp.Server/Dockerfile
+      additional_contexts:
+        shared-contracts: ${MICROSERVICES_REPO_PATH:-../quickapp-microservices}/src/Shared/Shared.Contracts
+    container_name: quickapp-test-monolith
+    depends_on:
+      postgres:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Test
+      ASPNETCORE_URLS: http://+:8080
+      DatabaseProvider: PostgreSQL
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=quickappdb;Username=postgres;Password=postgres
+      OrderService__BaseUrl: http://order-service:8080
+      OrderService__TimeoutSeconds: "15"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+      start_period: 5s
+
+  seed-data:
+    image: postgres:16-alpine
+    container_name: quickapp-test-seed-data
+    depends_on:
+      monolith:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./tests/Integration/seed-data/seed-data.sql:/seed/seed-data.sql:ro
+    entrypoint: ["sh", "-c", "psql -h postgres -U postgres -v ON_ERROR_STOP=1 -f /seed/seed-data.sql"]
+    restart: "no"

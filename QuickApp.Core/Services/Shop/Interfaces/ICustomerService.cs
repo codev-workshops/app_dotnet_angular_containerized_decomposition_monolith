@@ -12,5 +12,7 @@ namespace QuickApp.Core.Services.Shop
     {
         IEnumerable<Customer> GetTopActiveCustomers(int count);
         IEnumerable<Customer> GetAllCustomersData();
+        Task<Customer?> GetCustomerByIdAsync(int id, CancellationToken cancellationToken = default);
+        Task<Customer> CreateCustomerAsync(Customer customer, CancellationToken cancellationToken = default);
     }
 }

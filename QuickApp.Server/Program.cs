@@ -6,7 +6,9 @@
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Shared.Contracts.DTOs;
 using Microsoft.IdentityModel.Logging;
 using Microsoft.OpenApi.Models;
 using OpenIddict.Validation.AspNetCore;
@@ -34,9 +36,20 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 
 var migrationsAssembly = typeof(Program).GetTypeInfo().Assembly.GetName().Name;
 
+var databaseProvider = builder.Configuration["DatabaseProvider"];
+var usePostgreSql = string.Equals(databaseProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase);
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
 {
-    options.UseSqlServer(connectionString, b => b.MigrationsAssembly(migrationsAssembly));
+    if (usePostgreSql)
+    {
+        options.UseNpgsql(connectionString);
+    }
+    else
+    {
+        options.UseSqlServer(connectionString, b => b.MigrationsAssembly(migrationsAssembly));
+    }
+
     options.UseOpenIddict();
 });
 
@@ -162,7 +175,46 @@ builder.Services.AddAuthorizationBuilder()
 // Add cors
 builder.Services.AddCors();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = OrdersService.JsonOptions.PropertyNamingPolicy;
+        options.JsonSerializerOptions.PropertyNameCaseInsensitive = OrdersService.JsonOptions.PropertyNameCaseInsensitive;
+        options.JsonSerializerOptions.DefaultIgnoreCondition = OrdersService.JsonOptions.DefaultIgnoreCondition;
+        foreach (var converter in OrdersService.JsonOptions.Converters)
+        {
+            options.JsonSerializerOptions.Converters.Add(converter);
+        }
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        var defaultFactory = options.InvalidModelStateResponseFactory;
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            if (context.ActionDescriptor.RouteValues.TryGetValue("controller", out var controller) &&
+                string.Equals(controller, "Orders", StringComparison.OrdinalIgnoreCase))
+            {
+                var errors = context.ModelState
+                    .Where(kvp => kvp.Value?.Errors.Count > 0)
+                    .ToDictionary(
+                        kvp => kvp.Key,
+                        kvp => kvp.Value!.Errors
+                            .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Invalid value." : e.ErrorMessage)
+                            .ToArray());
+
+                return new BadRequestObjectResult(new ApiErrorResponse(
+                    Code: "VALIDATION_ERROR",
+                    Message: "One or more validation errors occurred.",
+                    StatusCode: StatusCodes.Status400BadRequest,
+                    Errors: errors,
+                    TraceId: context.HttpContext.TraceIdentifier));
+            }
+
+            return defaultFactory(context);
+        };
+    });
+
+builder.Services.AddHealthChecks();
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
@@ -194,7 +246,14 @@ builder.Services.AddScoped<IUserAccountService, UserAccountService>();
 builder.Services.AddScoped<IUserRoleService, UserRoleService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IProductService, ProductService>();
-builder.Services.AddScoped<IOrdersService, OrdersService>();
+
+var orderServiceBaseUrl = builder.Configuration["OrderService:BaseUrl"] ?? "http://localhost:5003";
+var orderServiceTimeoutSeconds = builder.Configuration.GetValue("OrderService:TimeoutSeconds", 30);
+builder.Services.AddHttpClient<IOrdersService, OrdersService>(client =>
+{
+    client.BaseAddress = new Uri(orderServiceBaseUrl.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(orderServiceTimeoutSeconds);
+});
 
 // Other Services
 builder.Services.AddScoped<IEmailSender, EmailSender>();
@@ -207,7 +266,14 @@ builder.Services.AddSingleton<IAuthorizationHandler, ViewRoleAuthorizationHandle
 builder.Services.AddSingleton<IAuthorizationHandler, AssignRolesAuthorizationHandler>();
 
 // DB Creation and Seeding
-builder.Services.AddTransient<IDatabaseSeeder, DatabaseSeeder>();
+if (builder.Environment.IsEnvironment("Test") || usePostgreSql)
+{
+    builder.Services.AddTransient<IDatabaseSeeder, TestDatabaseSeeder>();
+}
+else
+{
+    builder.Services.AddTransient<IDatabaseSeeder, DatabaseSeeder>();
+}
 
 //File Logger
 builder.Logging.AddFile(builder.Configuration.GetSection("Logging"));
@@ -241,7 +307,10 @@ else
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsEnvironment("Test"))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseCors(builder => builder
     .AllowAnyOrigin()
@@ -252,6 +321,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/healthz");
 
 app.MapFallbackToFile("/index.html");
 
@@ -263,7 +333,10 @@ try
     var dbSeeder = scope.ServiceProvider.GetRequiredService<IDatabaseSeeder>();
     await dbSeeder.SeedAsync();
 
-    await OidcServerConfig.RegisterClientApplicationsAsync(scope.ServiceProvider);
+    if (!app.Environment.IsEnvironment("Test"))
+    {
+        await OidcServerConfig.RegisterClientApplicationsAsync(scope.ServiceProvider);
+    }
 }
 catch (Exception ex)
 {
@@ -276,4 +349,6 @@ catch (Exception ex)
 /************* RUN APP *************/
 
 app.Run();
+
+public partial class Program { }
 

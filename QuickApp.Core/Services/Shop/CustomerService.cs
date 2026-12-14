@@ -20,5 +20,15 @@ namespace QuickApp.Core.Services.Shop
                 .AsSingleQuery()
                 .OrderBy(c => c.Name)
                 .ToList();
+
+        public Task<Customer?> GetCustomerByIdAsync(int id, CancellationToken cancellationToken = default) =>
+            dbContext.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+        public async Task<Customer> CreateCustomerAsync(Customer customer, CancellationToken cancellationToken = default)
+        {
+            dbContext.Customers.Add(customer);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return customer;
+        }
     }
 }
