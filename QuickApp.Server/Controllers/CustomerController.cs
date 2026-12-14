@@ -79,14 +79,21 @@ namespace QuickApp.Server.Controllers
             if (model is null || string.IsNullOrWhiteSpace(model.Name) || string.IsNullOrWhiteSpace(model.Email))
                 return BadRequest(new { message = "Name and Email are required." });
 
+            var name = model.Name.Trim();
+            var email = model.Email.Trim();
+            if (name.Length > 100 || email.Length > 100 ||
+                (model.PhoneNumber?.Length ?? 0) > 30 ||
+                (model.City?.Length ?? 0) > 50)
+                return BadRequest(new { message = "One or more customer fields exceed maximum length." });
+
             var gender = Enum.TryParse<Gender>(model.Gender, ignoreCase: true, out var parsedGender)
                 ? parsedGender
                 : Gender.None;
 
             var customer = new Customer
             {
-                Name = model.Name.Trim(),
-                Email = model.Email.Trim(),
+                Name = name,
+                Email = email,
                 PhoneNumber = model.PhoneNumber,
                 Address = model.Address,
                 City = model.City,
