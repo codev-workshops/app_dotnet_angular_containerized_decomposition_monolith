@@ -86,7 +86,8 @@ namespace QuickApp.Server.Controllers
                 (model.City?.Length ?? 0) > 50)
                 return BadRequest(new { message = "One or more customer fields exceed maximum length." });
 
-            var gender = Enum.TryParse<Gender>(model.Gender, ignoreCase: true, out var parsedGender)
+            var gender = Enum.TryParse<Gender>(model.Gender, ignoreCase: true, out var parsedGender) &&
+                         Enum.IsDefined(typeof(Gender), parsedGender)
                 ? parsedGender
                 : Gender.None;
 
