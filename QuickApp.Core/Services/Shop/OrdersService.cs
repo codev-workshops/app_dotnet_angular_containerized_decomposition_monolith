@@ -103,7 +103,7 @@ namespace QuickApp.Core.Services.Shop
                 logger.LogError(ex, "Network error calling Order service: {Method} {Uri}", request.Method, request.RequestUri);
                 throw new OrderServiceException(
                     "ORDER_SERVICE_UNAVAILABLE",
-                    $"Failed to reach Order service: {ex.Message}",
+                    "Failed to reach Order service.",
                     HttpStatusCode.BadGateway,
                     innerException: ex);
             }
