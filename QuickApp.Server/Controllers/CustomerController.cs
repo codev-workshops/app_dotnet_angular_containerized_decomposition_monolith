@@ -6,6 +6,8 @@
 
 using AutoMapper;
 using Microsoft.AspNetCore.Mvc;
+using QuickApp.Core.Models;
+using QuickApp.Core.Models.Shop;
 using QuickApp.Core.Services;
 using QuickApp.Core.Services.Shop;
 using QuickApp.Server.Services.Email;
@@ -61,15 +63,39 @@ namespace QuickApp.Server.Controllers
             return $"Error: {errorMsg}";
         }
 
-        [HttpGet("{id}")]
-        public string Get(int id)
+        [HttpGet("{id:int}")]
+        public async Task<IActionResult> Get(int id, CancellationToken cancellationToken = default)
         {
-            return $"value: {id}";
+            var customer = await _customerService.GetCustomerByIdAsync(id, cancellationToken);
+            if (customer is null)
+                return NotFound();
+
+            return Ok(_mapper.Map<CustomerVM>(customer));
         }
 
         [HttpPost]
-        public void Post([FromBody] string value)
+        public async Task<IActionResult> Post([FromBody] CustomerVM? model, CancellationToken cancellationToken = default)
         {
+            if (model is null || string.IsNullOrWhiteSpace(model.Name) || string.IsNullOrWhiteSpace(model.Email))
+                return BadRequest(new { message = "Name and Email are required." });
+
+            var gender = Enum.TryParse<Gender>(model.Gender, ignoreCase: true, out var parsedGender)
+                ? parsedGender
+                : Gender.None;
+
+            var customer = new Customer
+            {
+                Name = model.Name.Trim(),
+                Email = model.Email.Trim(),
+                PhoneNumber = model.PhoneNumber,
+                Address = model.Address,
+                City = model.City,
+                Gender = gender
+            };
+
+            var created = await _customerService.CreateCustomerAsync(customer, cancellationToken);
+            var vm = _mapper.Map<CustomerVM>(created);
+            return CreatedAtAction(nameof(Get), new { id = created.Id }, vm);
         }
 
         [HttpPut("{id}")]

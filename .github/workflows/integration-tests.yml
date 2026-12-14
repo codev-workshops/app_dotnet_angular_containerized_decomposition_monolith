@@ -1,0 +1,54 @@
+name: Integration Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/praveen-workshop-IT-writing]
+
+jobs:
+  integration-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout quickapp-monolith
+        uses: actions/checkout@v4
+        with:
+          path: quickapp-monolith
+
+      - name: Checkout quickapp-microservices
+        uses: actions/checkout@v4
+        with:
+          repository: codev-workshops/quickapp-microservices
+          ref: feature/praveen-workshop-IT-writing
+          path: quickapp-microservices
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Start test stack via Docker Compose
+        working-directory: quickapp-monolith
+        run: docker compose -f docker-compose.test.yml up -d --build
+
+      - name: Run integration tests with XPlat code coverage
+        working-directory: quickapp-monolith
+        run: |
+          dotnet test tests/Integration \
+            --filter "Category=Integration" \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults
+
+      - name: Enforce OrdersService branch coverage gate
+        working-directory: quickapp-monolith
+        run: python3 tests/Integration/scripts/check-coverage-gate.py
+
+      - name: Run negative-control wire check
+        working-directory: quickapp-monolith
+        run: bash tests/Integration/scripts/negative-control-check.sh
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        working-directory: quickapp-monolith
+        run: docker compose -f docker-compose.test.yml down -v

@@ -20,4 +20,13 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.1" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <SharedContractsProject Condition="Exists('..\..\quickapp-microservices\src\Shared\Shared.Contracts\Shared.Contracts.csproj')">..\..\quickapp-microservices\src\Shared\Shared.Contracts\Shared.Contracts.csproj</SharedContractsProject>
+    <SharedContractsProject Condition="'$(SharedContractsProject)' == '' and Exists('..\Shared.Contracts\Shared.Contracts.csproj')">..\Shared.Contracts\Shared.Contracts.csproj</SharedContractsProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(SharedContractsProject)" />
+  </ItemGroup>
+
 </Project>
