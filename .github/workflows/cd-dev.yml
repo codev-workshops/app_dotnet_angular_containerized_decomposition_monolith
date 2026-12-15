@@ -1,0 +1,59 @@
+name: QuickApp CI and GitOps promotion
+on:
+  push:
+    branches: [cd-dev]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: quickapp-cd-dev
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      REGISTRY: ${{ vars.QUICKAPP_REGISTRY }}
+      IAC_REPOSITORY_URL: ${{ vars.QUICKAPP_IAC_REPOSITORY_URL || 'https://github.com/codev-workshops/quickapp-iac.git' }}
+      IAC_IMAGE_VALUES: ${{ vars.QUICKAPP_IAC_IMAGE_VALUES || 'environments/ksite/image-values.yaml' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Validate target
+        run: |
+          test -n "$REGISTRY"
+          if [[ "${ACT:-}" == true ]]; then
+            [[ "$REGISTRY" == localhost:5001 ]]
+            [[ "$IAC_REPOSITORY_URL" == git://127.0.0.1:9418/* ]]
+            [[ "$IAC_IMAGE_VALUES" == environments/local/image-values.yaml ]]
+          else
+            [[ "$REGISTRY" == *.dkr.ecr."$AWS_REGION".amazonaws.com ]]
+            [[ "$IAC_REPOSITORY_URL" == https://github.com/* ]]
+            [[ "$IAC_IMAGE_VALUES" == environments/ksite/image-values.yaml ]]
+          fi
+
+      - name: Configure AWS credentials
+        if: ${{ !env.ACT }}
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.QUICKAPP_AWS_ROLE_ARN }}
+
+      - name: Log in to ECR
+        if: ${{ !env.ACT }}
+        run: aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
+
+      - name: Build and push immutable image
+        run: |
+          docker build --tag "$REGISTRY/workshop/quickapp-monolith:$GITHUB_SHA" .
+          docker push "$REGISTRY/workshop/quickapp-monolith:$GITHUB_SHA"
+
+      - name: Update the GitOps repository
+        env:
+          IAC_TOKEN: ${{ secrets.QUICKAPP_IAC_TOKEN }}
+        run: bash scripts/promote-image.sh

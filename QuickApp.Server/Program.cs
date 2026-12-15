@@ -29,6 +29,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 /************* ADD SERVICES *************/
 
+builder.Services.AddHealthChecks();
+
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ??
                 throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
 
@@ -252,6 +254,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/healthz");
 
 app.MapFallbackToFile("/index.html");
 
@@ -276,4 +279,3 @@ catch (Exception ex)
 /************* RUN APP *************/
 
 app.Run();
-
